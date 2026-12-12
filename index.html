@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amigo Oculto de Natal</title>
+<meta name="description" content="Sorteio de amigo oculto de Natal. Quem organiza digita os nomes e envia a cada pessoa um link individual.">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Nunito+Sans:opsz,wght@6..12,400;6..12,700&display=swap" rel="stylesheet">
+<style>
+/* layout: uma coluna estreita, um "cartão de presente" por tela */
+:root{
+  color-scheme: light;
+  --pinho:#143d31; --papel:#fbfaf6; --tinta:#1d2b26; --fita:#b3263a; --ouro:#e0b050; --linha:#d9ddd5; --suave:#5d6b64;
+  --titulo:"Fraunces",Georgia,serif; --texto:"Nunito Sans",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{margin:0;background:var(--pinho);color:var(--tinta);font:16px/1.5 var(--texto);min-height:100vh}
+main{max-width:480px;margin:0 auto;padding:32px 16px;display:flex;flex-direction:column;gap:16px}
+h1{font:700 34px/1.1 var(--titulo);color:var(--papel);margin:0;text-wrap:balance}
+h2{font:700 22px/1.2 var(--titulo);margin:0;text-wrap:balance}
+header p{color:var(--ouro);margin:8px 0 0}
+section{background:var(--papel);border-radius:14px;border-top:8px solid var(--fita);padding:20px;display:flex;flex-direction:column;gap:12px}
+p{margin:0}
+.nota{color:var(--suave);font-size:14px}
+label{font-weight:700}
+textarea,input{width:100%;font:inherit;color:var(--tinta);background:#fff;border:1px solid var(--linha);border-radius:8px;padding:10px}
+textarea{min-height:170px;resize:vertical}
+button,.botao{font:700 15px var(--texto);border-radius:8px;border:1px solid var(--pinho);background:transparent;color:var(--pinho);padding:10px 14px;cursor:pointer;text-decoration:none;text-align:center}
+.principal{background:var(--fita);border-color:var(--fita);color:#fff}
+:focus-visible{outline:3px solid var(--ouro);outline-offset:2px}
+.erro{color:var(--fita);font-weight:700}
+ul{list-style:none;margin:0;padding:0}
+li{border-top:1px solid var(--linha);padding:12px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+li strong{flex:1 1 100%;overflow-wrap:anywhere}
+li .botao,li button{flex:1}
+.feito{color:var(--suave);font-weight:400;font-size:14px}
+.sorteado{font:700 40px/1.15 var(--titulo);color:var(--fita);text-align:center;padding:16px 0;overflow-wrap:anywhere}
+#revelar,#abrir-codigo{text-align:center}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Amigo Oculto de Natal</h1>
+  </header>
+
+  <section id="revelar" hidden>
+    <h2 id="ola"></h2>
+    <p id="aviso">Confira se ninguém está olhando a sua tela.</p>
+    <div id="resultado" hidden>
+      <p>Você tirou</p>
+      <p class="sorteado" id="tirado"></p>
+    </div>
+    <button class="principal" id="alternar" type="button">Ver quem eu tirei</button>
+    <p class="nota" id="numero"></p>
+  </section>
+
+  <section id="organizar">
+    <h2>Organizar o sorteio</h2>
+    <label for="nomes">Participantes, um nome por linha</label>
+    <textarea id="nomes" placeholder="Ana&#10;Bruno&#10;Vó Lúcia">Carla
+Godoy
+Glória
+Angélica
+Milena
+Gugu
+Rodrigo
+Natalia
+Margarida
+Kevin
+Raissa
+Tiago</textarea>
+    <p class="erro" id="erro" role="alert" hidden></p>
+    <button class="principal" id="sortear" type="button">Sortear</button>
+  </section>
+
+  <section id="enviar" hidden>
+    <h2>Envie a cada pessoa o dela</h2>
+    <p class="nota" id="resumo"></p>
+    <p class="nota">Mande no privado e não abra o link dos outros, senão você descobre quem eles tiraram. O seu você pode enviar para si.</p>
+    <ul id="lista"></ul>
+    <p class="nota" id="copiado" role="status"></p>
+    <textarea id="manual" readonly hidden aria-label="Mensagem para copiar"></textarea>
+    <button id="refazer" type="button">Apagar e sortear de novo</button>
+  </section>
+
+  <section id="abrir-codigo">
+    <label for="codigo">Recebeu um código? Cole aqui</label>
+    <input id="codigo" autocomplete="off" spellcheck="false">
+    <p class="erro" id="erro-codigo" role="alert" hidden></p>
+    <button id="abrir" type="button">Abrir meu sorteio</button>
+  </section>
+</main>
+<script>
+const ENDERECO = location.href.split("#")[0];
+const CHAVE = "amigo-oculto-v1";
+const $ = id => document.getElementById(id);
+
+// --- sorteio e código (embaralhado para o nome não aparecer no link) ---
+function aleatorio(n){ // inteiro uniforme em [0, n)
+  const b = new Uint32Array(1), limite = Math.floor(4294967296 / n) * n;
+  do crypto.getRandomValues(b); while (b[0] >= limite);
+  return b[0] % n;
+}
+function sortear(nomes){ // roda única: ninguém tira a si mesmo
+  const roda = [...nomes];
+  for (let i = roda.length - 1; i > 0; i--){
+    const j = aleatorio(i + 1);
+    [roda[i], roda[j]] = [roda[j], roda[i]];
+  }
+  const tirou = new Map(roda.map((n, i) => [n, roda[(i + 1) % roda.length]]));
+  return nomes.map(n => [n, tirou.get(n)]);
+}
+function misturar(bytes, semente){
+  let s = semente || 1;
+  return bytes.map(b => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return b ^ (s & 255); });
+}
+const soma = bytes => bytes.reduce((a, b) => (a * 31 + b) & 65535, 7);
+const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
+function codificar(dados){
+  const corpo = new TextEncoder().encode(JSON.stringify(dados));
+  const semente = crypto.getRandomValues(new Uint32Array(1))[0];
+  const c = soma(corpo);
+  return semente.toString(16).padStart(8, "0") + hex(misturar(Uint8Array.from([c >> 8, c & 255, ...corpo]), semente));
+}
+function decodificar(texto){
+  // aceita o código puro, o link inteiro ou a mensagem toda
+  const achado = String(texto).toLowerCase().match(/(?:p-)?([0-9a-f]{24,})/);
+  if (!achado || achado[1].length % 2) return null;
+  const semente = parseInt(achado[1].slice(0, 8), 16);
+  const bytes = misturar(Uint8Array.from(achado[1].slice(8).match(/../g), h => parseInt(h, 16)), semente);
+  const corpo = bytes.slice(2);
+  if (soma(corpo) !== ((bytes[0] << 8) | bytes[1])) return null;
+  try { return JSON.parse(new TextDecoder().decode(corpo)); } catch { return null; }
+}
+
+// --- telas ---
+let estado = null;
+function guardar(){ try { localStorage.setItem(CHAVE, JSON.stringify(estado)); } catch {} }
+
+function mostrarResultado(dados){
+  const [numero, de, para] = dados;
+  $("ola").textContent = "Oi, " + de + "!";
+  $("tirado").textContent = para;
+  $("numero").textContent = "Sorteio nº " + numero;
+  $("resultado").hidden = true;
+  $("aviso").hidden = false;
+  $("alternar").textContent = "Ver quem eu tirei";
+  $("revelar").hidden = false;
+  $("organizar").hidden = $("enviar").hidden = $("abrir-codigo").hidden = true;
+}
+$("alternar").onclick = () => {
+  const abrir = $("resultado").hidden;
+  $("resultado").hidden = !abrir;
+  $("aviso").hidden = abrir;
+  $("alternar").textContent = abrir ? "Esconder" : "Ver quem eu tirei";
+};
+
+function mensagem(p){
+  const link = ENDERECO ? ENDERECO + "#p-" + p.codigo + "\n\n" : "";
+  return "Oi, " + p.nome + "! Este é o seu amigo oculto de Natal (sorteio nº " + estado.numero + "). Não repasse.\n\n" +
+    link + "Se o link não mostrar o resultado, cole este código na página:\n" + p.codigo;
+}
+function elemento(tag, texto, classe){
+  const e = document.createElement(tag);
+  e.textContent = texto;
+  if (classe) e.className = classe;
+  return e;
+}
+function desenharEnvio(){
+  $("organizar").hidden = true;
+  $("enviar").hidden = false;
+  $("resumo").textContent = "Sorteio nº " + estado.numero + " com " + estado.pessoas.length + " pessoas.";
+  $("lista").replaceChildren(...estado.pessoas.map(p => {
+    const li = document.createElement("li");
+    const nome = elemento("strong", p.nome);
+    if (p.enviado) nome.append(elemento("span", "  ✓ preparado", "feito"));
+    const zap = elemento("a", "WhatsApp", "botao principal");
+    zap.href = "https://wa.me/?text=" + encodeURIComponent(mensagem(p));
+    zap.target = "_blank"; zap.rel = "noopener";
+    const copiar = elemento("button", "Copiar mensagem");
+    copiar.type = "button";
+    const marcar = () => { p.enviado = true; guardar(); setTimeout(desenharEnvio, 100); };
+    zap.onclick = marcar;
+    copiar.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(mensagem(p));
+        $("manual").hidden = true;
+        $("copiado").textContent = "Mensagem de " + p.nome + " copiada.";
+        marcar();
+      } catch {
+        $("copiado").textContent = "Não deu para copiar sozinho. Selecione o texto abaixo e copie.";
+        $("manual").value = mensagem(p);
+        $("manual").hidden = false;
+        $("manual").select();
+      }
+    };
+    li.append(nome, zap, copiar);
+    return li;
+  }));
+}
+
+function erro(texto){ $("erro").textContent = texto; $("erro").hidden = !texto; }
+$("sortear").onclick = () => {
+  const nomes = $("nomes").value.split("\n").map(n => n.trim().replace(/\s+/g, " ")).filter(Boolean);
+  if (nomes.length < 3) return erro("Coloque pelo menos 3 nomes.");
+  const vistos = new Set();
+  for (const n of nomes){
+    const k = n.toLocaleLowerCase("pt-BR");
+    if (vistos.has(k)) return erro("“" + n + "” aparece duas vezes. Diferencie, por exemplo com o sobrenome.");
+    vistos.add(k);
+  }
+  erro("");
+  const numero = String(1000 + aleatorio(9000));
+  estado = { numero, pessoas: sortear(nomes).map(([de, para]) => ({ nome: de, codigo: codificar([numero, de, para]) })) };
+  guardar();
+  desenharEnvio();
+};
+
+let confirmando = null;
+$("refazer").onclick = () => {
+  if (!confirmando){
+    $("refazer").textContent = "Toque de novo para apagar (reenvie para todos depois)";
+    confirmando = setTimeout(() => { confirmando = null; $("refazer").textContent = "Apagar e sortear de novo"; }, 5000);
+    return;
+  }
+  clearTimeout(confirmando); confirmando = null;
+  $("refazer").textContent = "Apagar e sortear de novo";
+  $("nomes").value = estado.pessoas.map(p => p.nome).join("\n");
+  estado = null;
+  try { localStorage.removeItem(CHAVE); } catch {}
+  $("enviar").hidden = true;
+  $("organizar").hidden = false;
+};
+
+$("abrir").onclick = () => {
+  const dados = decodificar($("codigo").value);
+  $("erro-codigo").hidden = !!dados;
+  if (!dados) return $("erro-codigo").textContent = "Código incompleto ou errado. Copie a mensagem inteira e cole de novo.";
+  mostrarResultado(dados);
+};
+
+function iniciar(){
+  if (location.hash.startsWith("#p-")){
+    const dados = decodificar(location.hash.slice(1));
+    if (dados) return mostrarResultado(dados);
+    $("erro-codigo").textContent = "Esse link chegou incompleto. Cole aqui o código da mensagem.";
+    $("erro-codigo").hidden = false;
+  }
+  try { estado = JSON.parse(localStorage.getItem(CHAVE)); } catch {}
+  if (estado && estado.pessoas) desenharEnvio();
+}
+addEventListener("hashchange", iniciar);
+iniciar();
+</script>
+</body>
+</html>
